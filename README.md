@@ -12,3 +12,8 @@ npm run dev
 ```
 
 The app opens on port 8080. Sign in with email to save directories and merchants to a private pipeline.
+
+## CI
+
+[GitHub Actions](https://github.com/Tajoor621/meridian/actions) runs typecheck, the app unit tests, and a production build on every push and pull request to `main`. There is no deploy job yet: publishing still goes through Vercel, which needs a `VERCEL_TOKEN` that is not stored in the repo.
+

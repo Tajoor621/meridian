@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #f3efe6;
+  --color-ink: #1a2332;
+  --color-muted: #5c6778;
+  --color-surface: #fffcf7;
+  --color-line: #e2d9cc;
+  --color-primary: #0c5c56;
+  --color-primary-fg: #f4faf8;
+  --color-accent: #b4532a;
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --radius-card: 1rem;
+}
+
+@layer base {
+  html, body { height: 100%; }
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+  h1, h2, .font-display { font-family: var(--font-display); }
+}
+
+.leaflet-container { font-family: var(--font-sans); background: #d7e3df; height: 100%; width: 100%; }

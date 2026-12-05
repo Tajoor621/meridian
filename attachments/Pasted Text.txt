@@ -1,0 +1,154 @@
+You are a senior full-stack engineer and product architect. Build me a production-quality, 
+location-aware B2B client discovery web app. The app lets a user define a target location 
+and a target customer profile, then searches across multiple free data sources to find 
+relevant companies/clients anywhere in the world, and saves them into a lightweight CRM.
+
+=========================
+PRODUCT REQUIREMENTS
+=========================
+1. AUTH
+   - Email/password + Google sign-in.
+   - Each user has private workspaces (data isolation via row-level security).
+
+2. TARGET PROFILE ("ICP + Location Lens")
+   - User defines: keywords, industry (multi-select), company size, radius (km) or drawn 
+     polygon, and a center location (city/address).
+   - Location input must be geocoded globally and resolved to: lat/lng, country (ISO-2), 
+     region, city, and a bounding box. Support non-Latin scripts (Arabic, Cyrillic, CJK) 
+     and transliteration.
+   - Save multiple named target profiles per user.
+
+3. FEDERATED SEARCH
+   - A plugin "connector" architecture. Each connector implements this interface:
+       interface DataConnector {
+         id: string;
+         label: string;
+         supportedRegions: string[];        // ISO-2 or "*"
+         capabilities: ("search"|"enrich"|"contacts"|"bulk")[];
+         rateLimit: { perMinute: number };
+         search(q: Query): Promise<RawResult[]>;
+         enrich?(e: Entity): Promise<Entity>;
+       }
+   - The search orchestrator:
+       a) parses the user's natural-language query + filters into a structured Query,
+       b) geocodes the location into bbox + admin hierarchy,
+       c) selects only connectors whose supportedRegions include the target country,
+       d) fans out queries in parallel with per-connector rate limits + Redis caching,
+       e) normalizes all results into one canonical Entity schema,
+       f) deduplicates by domain, fuzzy name (trigram), and geo proximity, with a 
+          confidence score,
+       g) ranks results by: semantic_relevance × distance_weight × source_quality × 
+          fit_to_target_profile,
+       h) returns results with a coverage note per region.
+
+4. UI
+   - Map (Mapbox GL or Leaflet/OSM — free) + synchronized result list.
+   - Filter sidebar that ADAPTS to available capabilities of connectors covering the 
+     current region (e.g., cuisine filters only when a POI connector applies).
+   - Click a result → detail panel (company info, contacts if available, source labels, 
+     "why this matched" explanation).
+   - "Save to list" button on every result.
+   - Loading/skeleton states, empty states, and a clear "limited coverage in this region" 
+     banner when result count is low.
+
+5. CRM (LIGHTWEIGHT)
+   - Saved lists, each item has: status (lead → contacted → qualified → won → lost), 
+     notes, tags, last_contact date, source.
+   - CSV export per list.
+   - Activity log per item.
+
+6. NON-FUNCTIONAL
+   - Fully responsive.
+   - TypeScript strict mode.
+   - Input validation on both client and server.
+   - Rate limiting and auth checks on all API routes.
+   - Caching layer for identical queries (TTL 24h).
+   - Basic error + loading UX everywhere.
+   - Accessible (keyboard nav, ARIA labels).
+
+=========================
+$0 TECH STACK (MANDATORY — FREE TIER ONLY)
+=========================
+- Frontend: Next.js 14 (App Router) + TypeScript + Tailwind CSS + shadcn/ui
+- Map: Leaflet + OpenStreetMap tiles (100% free, no API key)
+- Backend: Next.js API routes / Route Handlers (no separate server)
+- Database: Supabase (free tier) — Postgres + Auth + Row Level Security + pgvector
+- Geocoding: Nominatim (OpenStreetMap) — free, with proper User-Agent + rate limiting
+- Search: Postgres full-text search + pg_trgm (free, no Meilisearch server needed)
+- Semantic ranking (optional): pgvector + free embeddings via HuggingFace Inference API 
+  free tier OR local transformer if self-hosting
+- Background jobs / cron: Supabase Edge Functions or Vercel Cron (free tier)
+- Caching: in-memory (Next.js unstable_cache) + a `query_cache` Postgres table
+- Deployment: Vercel free tier (frontend + API) + Supabase free tier (DB)
+- CI: GitHub Actions free tier
+- NO paid APIs. NO Google Places. NO Apollo. NO Mapbox. Only free sources.
+
+=========================
+FREE DATA CONNECTORS TO IMPLEMENT
+=========================
+Implement these connectors first, all via free APIs:
+1. OpenStreetMap / Overpass API — global POIs, businesses, amenities.
+2. Nominatim — geocoding + reverse geocoding (with 1 req/sec throttle + cache).
+3. OpenCorporates — free tier company registry (100+ countries).
+4. Wikidata / Wikipedia API — company facts, descriptions, HQ.
+5. Optional stub connectors (return empty, ready for future paid APIs):
+   google_places_stub, apollo_stub — implement the interface so they can be swapped in.
+
+Each connector MUST:
+- declare supportedRegions,
+- respect its rate limit with a shared Redis/in-DB token bucket,
+- normalize results to the canonical Entity schema,
+- include a `source` label on every returned record.
+
+=========================
+DATA MODEL (Supabase / Postgres)
+=========================
+Create migrations for:
+- users (Supabase auth)
+- target_profiles (user_id, name, keywords[], industries[], center GEOGRAPHY, 
+  radius_km, polygon GEOGRAPHY, filters JSONB)
+- entities (id, canonical_name, name_native, domain, industries[], headcount_range, 
+  revenue_range, location GEOGRAPHY, admin_country, admin_region, admin_city, 
+  description, source_connector, source_id, confidence, last_seen, embedding VECTOR)
+- contacts (entity_id, full_name, title, email, phone, linkedin, source_connector)
+- saved_lists (user_id, name)
+- list_items (list_id, entity_id, status, notes, tags[], last_contact)
+- activity_log (list_item_id, action, payload JSONB, created_at)
+- query_cache (query_hash, response JSONB, expires_at)
+- connector_runs (connector_id, query_hash, status, ms, created_at) — for observability
+
+Enable Row Level Security on all user-scoped tables. Add GIST indexes on geography 
+columns, GIN on array columns, and a trigram index on canonical_name.
+
+=========================
+DELIVERABLES (in this order)
+=========================
+1. Project scaffold (folder structure, package.json, tsconfig, env example).
+2. Supabase SQL migration file with full schema + RLS policies + indexes.
+3. Canonical TypeScript types (Entity, Contact, Query, DataConnector, TargetProfile).
+4. Connector implementations (overpass, nominatim, opencorporates, wikidata) + stubs.
+5. The orchestrator service (parse → geocode → fan-out → normalize → dedupe → rank → cache).
+6. API route handlers: /api/search, /api/entities/[id], /api/lists, /api/lists/[id]/items.
+7. Frontend pages:
+   - /dashboard (target profiles + saved lists)
+   - /search (map + filters + results)
+   - /lists/[id] (CRM view)
+8. A README with: local setup, free-tier env vars, deployment to Vercel + Supabase, 
+   and how to add a new connector in <10 minutes.
+
+=========================
+ENGINEERING RULES
+=========================
+- TypeScript strict, no `any` in public APIs.
+- Every external call wrapped in timeout + retry + error normalization.
+- Never exceed free-tier rate limits; implement a shared token-bucket.
+- Cache every external call keyed by (connector, normalized query) for 24h.
+- All user data protected by RLS — no cross-user leakage.
+- Small, composable components; no giant files (>300 lines).
+- Add a short JSDoc on every connector method explaining its contract.
+- Ship a working "search Dubai restaurants using Overpass" end-to-end path FIRST, 
+  then generalize.
+
+Start by outputting: (a) folder structure, (b) env var list, (c) the SQL migration, 
+then (d) the connector interface + one connector, then (e) the orchestrator. 
+Ask me no questions — make reasonable assumptions and label them.

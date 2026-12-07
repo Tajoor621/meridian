@@ -7,15 +7,20 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  check:
     name: Typecheck, test, and build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,10 +32,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      # App tests only. scripts/**/*.test.mjs checks the local App Builder
-      # sandbox (the unpublished .grok/app-env.json), so it is not run here.
       - name: Test
-        run: node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts
+        run: npm test
 
       - name: Build
         run: npm run build
